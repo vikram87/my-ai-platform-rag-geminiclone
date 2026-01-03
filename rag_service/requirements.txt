@@ -8,3 +8,4 @@ langchain-chroma
 langchain-text-splitters
 pypdf
 chromadb
+docx2txt
