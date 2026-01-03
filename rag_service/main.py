@@ -39,9 +39,12 @@ async def upload_document(file: UploadFile = File(...)):
 
         # 3. Embed & Store
         embeddings = OllamaEmbeddings(model="nomic-embed-text", base_url=OLLAMA_URL)
+        # Load existing DB if available, or create new
         vectorstore = Chroma.from_documents(documents=splits, embedding=embeddings, persist_directory=VECTOR_DB_PATH)
 
         os.remove(temp_filename)
+        
+        # --- RETURN MESSAGE FOR FRONTEND ---
         return {"status": "success", "message": "File indexed! It is now part of the knowledge base."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

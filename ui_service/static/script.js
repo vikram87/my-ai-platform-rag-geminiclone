@@ -147,6 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>`;
     }
 
+    // UPDATED: Robust File Upload Handler
     async function handleFileUpload(e) {
         const file = e.target.files[0];
         if (!file) return;
@@ -158,12 +159,30 @@ document.addEventListener('DOMContentLoaded', () => {
         formData.append('file', file);
 
         try {
-            const res = await fetch('/api/upload', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (res.ok) appendMessage(`System: ${data.message}`, 'assistant');
-            else appendMessage(`Error: ${data.error}`, 'assistant');
+            const res = await fetch('/api/upload', {
+                method: 'POST',
+                body: formData
+            });
+
+            let data;
+            try {
+                data = await res.json();
+            } catch (err) {
+                throw new Error("Invalid server response");
+            }
+            
+            if (res.ok) {
+                // Check for 'message' or fallback
+                const msg = data.message || "File indexed successfully.";
+                appendMessage(`System: ${msg}`, 'assistant');
+            } else {
+                // Check for 'error' (Flask) or 'detail' (FastAPI)
+                const errorMsg = data.error || data.detail || "Unknown error";
+                appendMessage(`Error: ${errorMsg}`, 'assistant');
+            }
         } catch (err) {
-            appendMessage(`Error uploading file.`, 'assistant');
+            console.error(err);
+            appendMessage(`System Error: Upload failed.`, 'assistant');
         }
         fileInput.value = '';
     }
