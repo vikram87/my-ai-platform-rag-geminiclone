@@ -1,0 +1,27 @@
+version: '3.8'
+
+services:
+  rag_service:
+    build: ./rag_service
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mounts the folder so you can edit code without rebuilding
+      - ./rag_service:/app
+    # Critical: Allows Docker to reach Ollama on localhost:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  ui_service:
+    build: ./ui_service
+    ports:
+      - "5001:5000"
+    volumes:
+      - ./ui_service:/app
+    environment:
+      - RAG_SERVICE_URL=http://rag_service:8000
+    depends_on:
+      - rag_service
+    # Critical: Allows Flask to fetch model list from Ollama
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
