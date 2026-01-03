@@ -25,12 +25,11 @@ def init_db():
 
 init_db()
 
-# --- HELPER: KEEP ONLY 15 CHATS ---
+# --- HELPER: KEEP 15 CHATS ---
 def cleanup_old_sessions():
-    """Deletes old sessions, keeping only the 15 most recent."""
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    # Find IDs of sessions that are NOT in the top 15 (newest first)
+    # Delete sessions not in the top 15 newest
     c.execute("""
         SELECT id FROM sessions 
         WHERE id NOT IN (
@@ -66,8 +65,7 @@ def sessions():
         conn.commit()
         conn.close()
         
-        # Enforce the 15-chat limit
-        cleanup_old_sessions()
+        cleanup_old_sessions() # Enforce limit
         
         return jsonify({"id": session_id, "title": title})
     
@@ -86,7 +84,6 @@ def get_history(session_id):
     conn.close()
     return jsonify([{"role": r[0], "content": r[1]} for r in rows])
 
-# NEW: Clear All History
 @app.route('/api/history/clear', methods=['POST'])
 def clear_history():
     conn = sqlite3.connect(DB_FILE)
@@ -132,7 +129,6 @@ def chat():
     conn.close()
 
     # 2. Call RAG Service
-    answer = ""
     try:
         rag_payload = {"question": query, "model": model}
         resp = requests.post(f"{RAG_SERVICE_URL}/ask", json=rag_payload)
@@ -157,12 +153,18 @@ def chat():
 def upload():
     if 'file' not in request.files:
         return jsonify({"error": "No file part"}), 400
-    
     file = request.files['file']
     files = {'file': (file.filename, file.read(), file.content_type)}
-    
     try:
         resp = requests.post(f"{RAG_SERVICE_URL}/upload", files=files)
+        return jsonify(resp.json())
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/api/reset', methods=['POST'])
+def reset_rag():
+    try:
+        resp = requests.post(f"{RAG_SERVICE_URL}/reset")
         return jsonify(resp.json())
     except Exception as e:
         return jsonify({"error": str(e)}), 500

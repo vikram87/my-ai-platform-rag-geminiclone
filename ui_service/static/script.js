@@ -5,46 +5,61 @@ document.addEventListener('DOMContentLoaded', () => {
     // 1. Initial Load
     loadSessions();
     loadModels(); 
-    resetUI(); // Just reset UI, don't create DB entry yet
+    resetUI(); // Start fresh
 
     // 2. DOM Elements
     const sendBtn = document.querySelector('.send-btn');
     const inputArea = document.getElementById('chat-input');
     const newChatBtn = document.querySelector('.new-chat-btn');
     const uploadBtn = document.querySelector('.upload-btn');
+    const resetBtn = document.getElementById('reset-btn');
     const fileInput = document.getElementById('file-upload');
     const menuBtn = document.getElementById('menu-btn');
     const sidebar = document.getElementById('sidebar');
     const clearHistoryBtn = document.getElementById('clear-history-btn');
     
-    // Model Dropdown Elements
+    // Model Dropdown
     const modelSelectorBtn = document.getElementById('model-selector-btn');
     const modelDropdownList = document.getElementById('model-dropdown-list');
 
     // --- EVENT LISTENERS ---
 
-    // Sidebar Toggle
+    // Toggle Sidebar
     menuBtn.addEventListener('click', () => sidebar.classList.toggle('collapsed'));
 
-    // New Chat Button
+    // New Chat
     newChatBtn.addEventListener('click', () => {
         currentSessionId = null; 
         resetUI(); 
     });
 
-    // Clear History Button
+    // Clear Chat History
     clearHistoryBtn.addEventListener('click', async () => {
-        if (confirm("Are you sure you want to erase all chat history?")) {
+        if (confirm("Are you sure you want to erase all chat logs?")) {
             try {
                 await fetch('/api/history/clear', { method: 'POST' });
-                
-                // Reset everything
                 currentSessionId = null;
                 resetUI();
-                loadSessions(); // This will now show an empty list
-                
+                loadSessions(); 
             } catch (e) {
-                console.error("Error clearing history", e);
+                console.error(e);
+            }
+        }
+    });
+
+    // Reset Knowledge Base (Docs)
+    resetBtn.addEventListener('click', async () => {
+        if (confirm("This will delete ALL uploaded PDFs from memory. The AI will forget the documents. Continue?")) {
+            // If current session exists, create a system message
+            if (!currentSessionId) await getOrCreateSession();
+            appendMessage("System: Clearing knowledge base...", 'assistant');
+            
+            try {
+                const res = await fetch('/api/reset', { method: 'POST' });
+                const data = await res.json();
+                appendMessage(`System: ${data.message}`, 'assistant');
+            } catch (e) {
+                appendMessage("Error resetting memory.", 'assistant');
             }
         }
     });
@@ -58,7 +73,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Auto-resize Textarea
+    // Auto-resize
     inputArea.addEventListener('input', function() {
         this.style.height = 'auto';
         this.style.height = (this.scrollHeight) + 'px';
@@ -68,7 +83,7 @@ document.addEventListener('DOMContentLoaded', () => {
     uploadBtn.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', handleFileUpload);
 
-    // Model Dropdown Toggle
+    // Model Dropdown Logic
     modelSelectorBtn.addEventListener('click', (e) => {
         e.stopPropagation(); 
         modelDropdownList.classList.toggle('show');
@@ -88,28 +103,24 @@ document.addEventListener('DOMContentLoaded', () => {
             modelDropdownList.innerHTML = '';
             
             if (models.length > 0) {
-                if (!models.includes(currentModel)) {
-                    currentModel = models[0];
-                }
+                if (!models.includes(currentModel)) currentModel = models[0];
                 updateModelUI(currentModel);
 
                 models.forEach(model => {
                     const li = document.createElement('li');
                     li.innerText = model;
                     if (model === currentModel) li.classList.add('selected');
-
                     li.addEventListener('click', () => {
                         currentModel = model;
                         updateModelUI(model);
                         document.querySelectorAll('.model-dropdown li').forEach(el => el.classList.remove('selected'));
                         li.classList.add('selected');
                     });
-                    
                     modelDropdownList.appendChild(li);
                 });
             }
         } catch (e) {
-            console.error("Error loading models", e);
+            console.error(e);
             document.getElementById('current-model-name').innerText = "Model Error";
         }
     }
@@ -118,22 +129,16 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('current-model-name').innerText = name;
     }
 
-    // Helper to create session in Backend ONLY when needed
     async function getOrCreateSession() {
         if (currentSessionId) return currentSessionId;
-
         try {
             const res = await fetch('/api/sessions', { method: 'POST' });
             const data = await res.json();
             currentSessionId = data.id;
             return currentSessionId;
-        } catch (e) {
-            console.error("Error creating session", e);
-            return null;
-        }
+        } catch (e) { return null; }
     }
 
-    // Just resets the visuals, doesn't touch DB
     function resetUI() {
         document.querySelector('.chat-feed').innerHTML = `
             <div class="welcome-message">
@@ -142,10 +147,12 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>`;
     }
 
+    // UPDATED: Robust File Upload Handler
     async function handleFileUpload(e) {
         const file = e.target.files[0];
         if (!file) return;
-
+        
+        if (!currentSessionId) await getOrCreateSession();
         appendMessage(`Uploading ${file.name}...`, 'user');
 
         const formData = new FormData();
@@ -156,15 +163,26 @@ document.addEventListener('DOMContentLoaded', () => {
                 method: 'POST',
                 body: formData
             });
-            const data = await res.json();
+
+            let data;
+            try {
+                data = await res.json();
+            } catch (err) {
+                throw new Error("Invalid server response");
+            }
             
             if (res.ok) {
-                appendMessage(`System: ${data.message || 'File indexed successfully.'}`, 'assistant');
+                // Check for 'message' or fallback
+                const msg = data.message || "File indexed successfully.";
+                appendMessage(`System: ${msg}`, 'assistant');
             } else {
-                appendMessage(`Error: ${data.error}`, 'assistant');
+                // Check for 'error' (Flask) or 'detail' (FastAPI)
+                const errorMsg = data.error || data.detail || "Unknown error";
+                appendMessage(`Error: ${errorMsg}`, 'assistant');
             }
         } catch (err) {
-            appendMessage(`Error uploading file.`, 'assistant');
+            console.error(err);
+            appendMessage(`System Error: Upload failed.`, 'assistant');
         }
         fileInput.value = '';
     }
@@ -173,12 +191,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const query = inputArea.value.trim();
         if (!query) return;
 
-        // Ensure we have a session ID before sending
-        if (!currentSessionId) {
-            await getOrCreateSession();
-        }
+        if (!currentSessionId) await getOrCreateSession();
 
-        // UI Updates
         appendMessage(query, 'user');
         inputArea.value = '';
         inputArea.style.height = 'auto';
@@ -196,11 +210,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 })
             });
             const data = await res.json();
-            
             removeMessage(loadingId);
             appendMessage(data.answer, 'assistant');
-            
-            // Refresh the sidebar to show the new chat title
             loadSessions(); 
         } catch (e) {
             removeMessage(loadingId);
@@ -227,25 +238,18 @@ document.addEventListener('DOMContentLoaded', () => {
         currentSessionId = id;
         const res = await fetch(`/api/history/${id}`);
         const messages = await res.json();
-        
         const feed = document.querySelector('.chat-feed');
         feed.innerHTML = ''; 
-        
         messages.forEach(msg => appendMessage(msg.content, msg.role));
     }
 
     function appendMessage(text, sender, isLoading = false) {
         const feed = document.querySelector('.chat-feed');
-        // Clear welcome message if it's the first chat
-        if (feed.querySelector('.welcome-message')) {
-            feed.innerHTML = '';
-        }
+        if (feed.querySelector('.welcome-message')) feed.innerHTML = '';
 
         const msgDiv = document.createElement('div');
         msgDiv.className = `message ${sender}`; 
-        
-        const id = 'msg-' + Date.now();
-        msgDiv.id = id;
+        msgDiv.id = 'msg-' + Date.now();
 
         if (isLoading) msgDiv.style.color = '#888';
         
@@ -254,7 +258,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         feed.appendChild(msgDiv);
         feed.scrollTop = feed.scrollHeight;
-        return id;
+        return msgDiv.id;
     }
 
     function removeMessage(id) {

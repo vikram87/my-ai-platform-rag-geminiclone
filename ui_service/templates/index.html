@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My AI GPT</title>
+    <title>AI Workspace</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/icon?family=Material+Symbols+Rounded" rel="stylesheet">
@@ -68,6 +68,10 @@
                     <button class="icon-btn upload-btn" title="Upload PDF">
                         <span class="material-symbols-rounded">add_photo_alternate</span>
                     </button>
+                    
+                    <button class="icon-btn" id="reset-btn" title="Clear Knowledge Base (Delete All Files)">
+                        <span class="material-symbols-rounded">delete_forever</span>
+                    </button>
 
                     <textarea id="chat-input" placeholder="Ask anything..." rows="1"></textarea>
 
@@ -76,7 +80,7 @@
                     </button>
                 </div>
             </div>
-            <p class="disclaimer">AI can make mistakes. Please verify important information.</p>
+            <p class="disclaimer">My AI can make mistakes. Please verify important information.</p>
         </div>
     </main>
 
