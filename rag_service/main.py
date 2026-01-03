@@ -13,7 +13,6 @@ from langchain_core.output_parsers import StrOutputParser
 app = FastAPI()
 
 # --- CONFIGURATION ---
-# IMPORTANT: Use host.docker.internal to reach Ollama on the host machine
 OLLAMA_URL = "http://host.docker.internal:11434"
 VECTOR_DB_PATH = "./chroma_db"
 
@@ -27,20 +26,23 @@ class QueryRequest(BaseModel):
 async def upload_document(file: UploadFile = File(...)):
     global vectorstore
     try:
+        # 1. Save temp file
         temp_filename = f"temp_{file.filename}"
         with open(temp_filename, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
+        # 2. Load & Split
         loader = PyPDFLoader(temp_filename)
         docs = loader.load()
         text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
         splits = text_splitter.split_documents(docs)
 
+        # 3. Embed & Store
         embeddings = OllamaEmbeddings(model="nomic-embed-text", base_url=OLLAMA_URL)
         vectorstore = Chroma.from_documents(documents=splits, embedding=embeddings, persist_directory=VECTOR_DB_PATH)
 
         os.remove(temp_filename)
-        return {"status": "success", "message": "File indexed! RAG mode active."}
+        return {"status": "success", "message": "File indexed! It is now part of the knowledge base."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -48,17 +50,31 @@ async def upload_document(file: UploadFile = File(...)):
 async def ask_question(request: QueryRequest):
     global vectorstore
     
-    # 1. Choose Model based on User Request
+    # Initialize LLM
     llm = ChatOllama(model=request.model, base_url=OLLAMA_URL)
 
-    # 2. Check if we have documents for RAG
+    # Check if DB exists on disk even if global var is None (e.g. after restart)
+    if vectorstore is None and os.path.exists(VECTOR_DB_PATH):
+        embeddings = OllamaEmbeddings(model="nomic-embed-text", base_url=OLLAMA_URL)
+        vectorstore = Chroma(persist_directory=VECTOR_DB_PATH, embedding_function=embeddings)
+
     if vectorstore:
         retriever = vectorstore.as_retriever()
-        template = """Answer the question based ONLY on the following context:
+        
+        # --- HYBRID PROMPT ---
+        template = """You are a helpful AI assistant.
+        
+        Instructions:
+        1. Search the following 'Context' for the answer.
+        2. If the answer is found in the 'Context', use it.
+        3. If the 'Context' is irrelevant or does not contain the answer (e.g. user asks for general python code or a greeting), IGNORE the context and answer using your own general knowledge.
+        
+        Context:
         {context}
         
         Question: {question}
         """
+        
         prompt = ChatPromptTemplate.from_template(template)
         
         chain = (
@@ -69,7 +85,22 @@ async def ask_question(request: QueryRequest):
         )
         response = chain.invoke(request.question)
     else:
-        # 3. No docs? Just chat normally
+        # Pure Chat Mode (No docs uploaded yet)
         response = llm.invoke(request.question).content
 
     return {"answer": response}
+
+@app.post("/reset")
+async def reset_knowledge_base():
+    global vectorstore
+    vectorstore = None
+    
+    # Delete the database folder from disk
+    if os.path.exists(VECTOR_DB_PATH):
+        try:
+            shutil.rmtree(VECTOR_DB_PATH)
+            return {"status": "success", "message": "Knowledge base cleared. All files removed."}
+        except Exception as e:
+             raise HTTPException(status_code=500, detail=f"Failed to delete DB: {str(e)}")
+    
+    return {"status": "success", "message": "Knowledge base was already empty."}
