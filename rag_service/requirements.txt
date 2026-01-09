@@ -9,3 +9,4 @@ langchain-text-splitters
 pypdf
 chromadb
 docx2txt
+duckduckgo-search
