@@ -1,12 +1,12 @@
 fastapi
 uvicorn
 python-multipart
-langchain-community
-langchain-core
+langchain-community>=0.2.16
+langchain-core>=0.2.38
 langchain-ollama
 langchain-chroma
 langchain-text-splitters
+langchain-tavily
 pypdf
 chromadb
 docx2txt
-duckduckgo-search

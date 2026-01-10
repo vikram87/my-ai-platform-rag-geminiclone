@@ -5,6 +5,9 @@ services:
     build: ./rag_service
     ports:
       - "8000:8000"
+    environment:
+      - TAVILY_API_KEY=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
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434  
     volumes:
       # Mounts the folder so you can edit code without rebuilding
       - ./rag_service:/app
