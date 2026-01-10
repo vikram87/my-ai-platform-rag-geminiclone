@@ -29,7 +29,6 @@ init_db()
 def cleanup_old_sessions():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    # Delete sessions not in the top 15 newest
     c.execute("""
         SELECT id FROM sessions 
         WHERE id NOT IN (
@@ -64,12 +63,9 @@ def sessions():
                   (session_id, title, datetime.now()))
         conn.commit()
         conn.close()
-        
-        cleanup_old_sessions() # Enforce limit
-        
+        cleanup_old_sessions()
         return jsonify({"id": session_id, "title": title})
     
-    # GET all sessions
     c.execute("SELECT id, title FROM sessions ORDER BY created_at DESC")
     rows = c.fetchall()
     conn.close()
@@ -116,11 +112,22 @@ def chat():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     
-    # 1. Save User Message
+    # --- 1. FETCH RECENT HISTORY (Enterprise Context Pattern) ---
+    c.execute("""
+        SELECT role, content FROM messages 
+        WHERE session_id = ? 
+        ORDER BY id DESC LIMIT 2
+    """, (session_id,))
+    
+    # Reverse to keep chronological order (Oldest -> Newest)
+    history_rows = c.fetchall()[::-1] 
+    history = [{"role": r[0], "content": r[1]} for r in history_rows]
+
+    # Save Current User Message
     c.execute("INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)", 
               (session_id, 'user', query, datetime.now()))
     
-    # Update title if it's the first message
+    # Update title if first message
     c.execute("SELECT count(*) FROM messages WHERE session_id = ?", (session_id,))
     if c.fetchone()[0] == 1:
         short_title = query[:30] + "..."
@@ -128,10 +135,15 @@ def chat():
     conn.commit()
     conn.close()
 
-    # 2. Call RAG Service
+    # --- 2. SEND QUERY + HISTORY TO BACKEND ---
     try:
-        rag_payload = {"question": query, "model": model}
+        rag_payload = {
+            "question": query, 
+            "model": model,
+            "history": history 
+        }
         resp = requests.post(f"{RAG_SERVICE_URL}/ask", json=rag_payload)
+        
         if resp.status_code == 200:
             answer = resp.json().get("answer", "No answer returned.")
         else:
@@ -139,7 +151,7 @@ def chat():
     except Exception as e:
         answer = f"System Error: {str(e)}"
 
-    # 3. Save Assistant Message
+    # Save Assistant Message
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)", 
